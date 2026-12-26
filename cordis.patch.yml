@@ -1,0 +1,17 @@
+- insert:
+    - id: aux
+      name: 'dsh-yanyan'
+      config:
+        scopeSessions: []
+        sessionExtras: {}
+        clockIntervalHours: 6
+        injectPerTurn: true
+        handoverPercent: 50
+        handoverTemplateEnabled: true
+        compactSoonPercent: 75
+        compactSoonHandoverEnabled: true
+        nearlyFullPercent: 90
+        nearlyFullHandoverEnabled: true
+        ledgerPercent: 0
+        memoryReminderWeekday: 0
+        timeZone: Asia/Shanghai

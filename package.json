@@ -1,0 +1,58 @@
+{
+  "name": "dsh-yanyan",
+  "version": "2.23.0",
+  "private": true,
+  "type": "module",
+  "description": "Yanyan helpers for DeepSeek Harness: per-turn context watermark readings, wrap-up band reminders, a periodic clock line, the Yanyan core (four-zone entries, core_* tools, handover todo/daily, people, skills), optional session compaction with backup and B-zone re-injection, and bundled skill tools (meme lookup).",
+  "license": "Apache-2.0",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "context",
+    "token-usage",
+    "clock",
+    "handover"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/expG09/dsh-yanyan.git"
+  },
+  "homepage": "https://github.com/expG09/dsh-yanyan#readme",
+  "bugs": {
+    "url": "https://github.com/expG09/dsh-yanyan/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "scripts": {
+    "test": "node test/imports.test.mjs && node test/settings.test.mjs && node test/core-compact-tail.test.mjs && node test/handover.test.mjs && node test/core-store.test.mjs && node test/core-inject.test.mjs && node test/core-inject-wiring.test.mjs && node test/migrate-mnemon.test.mjs && node test/core-api.test.mjs && node test/skill-toggle.test.mjs && node test/core-doctor.test.mjs && node test/core-doctor-wiring.test.mjs && node test/core-handover.test.mjs && node test/core-diary.test.mjs && node test/core-recall.test.mjs && node test/idle-heartbeat.test.mjs && node test/skill-records.test.mjs && node test/modules.test.mjs && node test/aux-watermark.test.mjs && node test/core-person.test.mjs && node test/core-compact.test.mjs && node test/core-compact-wiring.test.mjs && node test/skill-tools.test.mjs && node test/client-ui.test.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-plugins"
+      ]
+    }
+  },
+  "files": [
+    "index.js",
+    "client.js",
+    "lib",
+    "skills",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "icon.svg",
+    "README.md",
+    "LICENSE"
+  ]
+}
