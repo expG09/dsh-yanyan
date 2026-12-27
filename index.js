@@ -13,8 +13,11 @@
  *                   备份 → 清会话(stub) → 重注（live）/ 只记日志（dry）；mode=off 默认不清；收尾提醒归 aux-reminders
  *   - skill-admin   技能目录扫描 / 修改记录 / /api/aux/skills* 路由
  *   - doctor        core-doctor 的每日定时器 + pre-step 提醒
- *   - skill-tools   技能工具：meme_lookup（查梗，lib/skill-meme.js）；由 lib/skill-tools-mount.js 统一挂载。
- *                   同一个 skill-tools 开关管它、可懒挂载。查梗走梗Wiki 公开 API（15s 超时）。
+ *   - skill-tools   扩展工具托管（v3 拆包）：核心不再认识任何具体工具；各扩展包（如 dsh-yanyan-comfy /
+ *                   dsh-yanyan-market / dsh-yanyan-media / dsh-yanyan-meme / dsh-yanyan-novel-reader）
+ *                   在自己 apply 里通过核心服务 `yanyanCore.registerTool(descriptor)` 登记工具。
+ *                   lib/skill-tools-mount.js 统一挂载（模块开关 skill-tools + 单工具开关 skillToolsEnabled），
+ *                   目录在 lib/skill-tools-catalog.js（也只从登记表取），可懒挂载。接口契约见 docs/EXTENSIONS.md。
  *
  * 模块开关在 settings.modules（每模块一个 boolean，缺省全开 = 现状；旧设置没有 modules 也全开）。
  * 开关运行时现读（设置热更新后下一轮/下一次调用即生效）：
@@ -26,13 +29,14 @@
  *   - core-tools 关 → 未挂载就不挂；已挂载的工具 execute 报「模块已关闭：core-tools」；
  *   - core-compact 关 → 只是不压缩/不备份/不清会话；收尾带提醒照旧（归 aux-reminders 模块管）；
  *   - skill-admin 关 → /api/aux/skills* 返回 disabled。
- *   - skill-tools 关 → 未挂载就不挂；已挂载的 meme_lookup execute 报「模块已关闭：skill-tools」。
+ *   - skill-tools 关 → 未挂载就不挂；已挂载的扩展工具 execute 报「模块已关闭：skill-tools」。
+ *     （具体有哪些工具由扩展包登记，见 docs/EXTENSIONS.md；没有扩展登记时这里是空的。）
  *   - M14：skillToolsEnabled[name] 为 false → 该工具不注册；已挂载后关掉 → execute 报「工具已关闭：<name>」，
  *     其它工具照常；重新打开后下一轮 pre-step 静默 sync 补挂回没挂过的工具（总模块关着时一律不挂）。
  *
  * 旧有行为与设置说明（scopeSessions、三档百分比 0=关、交接区指引勾、设置两层与热更新、
  * 全局 scope 只管 aux 原有读数/提醒、core 区按条目 scope 过滤、webServer 可选等）
- * 见各模块文件头注释。
+ * 见 docs/DESIGN.md 与各模块文件头注释。
  */
 import { statSync, unlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -54,6 +58,7 @@ import { createCoreToolsMounter } from './lib/core-tools-mount.js';
 import { createCoreRecall } from './lib/core-recall.js';
 import { createIdleHeartbeat, sessionIdOf } from './lib/idle-heartbeat.js';
 import { createSkillToolsMounter } from './lib/skill-tools-mount.js';
+import { createToolRegistry } from './lib/tool-registry.js';
 import { createCoreApi } from './lib/core-api.js';
 import { createSkillAdmin } from './lib/skill-admin.js';
 import { createCompactState } from './lib/core-compact-state.js';
@@ -162,6 +167,24 @@ export function apply(ctx, config) {
     },
   };
 
+  /* ─────────────── 扩展接口（v3 拆包）：扩展包借这个服务登记自己的工具 ─────────────── */
+
+  /** 扩展工具登记表：核心只保管描述，不 import 任何工具实现（见 lib/tool-registry.js）。 */
+  const toolRegistry = createToolRegistry();
+
+  /**
+   * 提供给别的插件包的 Cordis 服务 `yanyanCore`（扩展侧 `export const inject = ['yanyanCore']`）。
+   * 没有扩展登记时，设置页「工具」tab 是空的；核心照常工作。
+   */
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('yanyanCore', {
+      apiVersion: 1,
+      diag,
+      getSettings: () => refreshSettings(),
+      registerTool: (descriptor) => toolRegistry.register(descriptor),
+    });
+  }
+
   /* ─────────────── 模块装配 ─────────────── */
 
   /** core store 缓存（按 coreDir；目录变了就换一个）。首次真要注入/调工具/走路由时才建。 */
@@ -236,12 +259,13 @@ export function apply(ctx, config) {
     diag,
     getSettings: () => refreshSettings(),
   });
-  /** 技能工具挂载（受 skill-tools 总开关 + skillToolsEnabled 单工具开关管；meme_lookup）。 */
+  /** 扩展工具挂载（受 skill-tools 总开关 + skillToolsEnabled 单工具开关管；工具来自 toolRegistry 的登记）。 */
   const skillTools = createSkillToolsMounter({
     ctx,
     diag,
     isEnabled: () => isEnabled('skill-tools'),
     isToolEnabled: (name) => skillToolEnabled(current, name),
+    registry: toolRegistry,
   });
   /** HTTP 路由（设置控制面常驻；核心数据路由受 core-api 开关管）。 */
   const api = createCoreApi({
@@ -253,6 +277,7 @@ export function apply(ctx, config) {
     clock,
     skillAdmin,
     isEnabled,
+    toolRegistry,
   });
 
   /** 懒挂载标记：webServer / tools 服务可能晚于本插件就绪，借第一次 pre-step 各补试一次。 */
@@ -443,6 +468,6 @@ export function apply(ctx, config) {
 
   // skill-tools 工具：同 core_* 的懒挂载策略；受 skill-tools 开关管。
   if (isEnabled('skill-tools') && !skillTools.mount()) {
-    console.warn('[aux] 暂时没有 tools 服务：skill-tools 工具（meme_lookup）先不挂，第一次 pre-step 时再试一次；水位、时钟与路由照常。');
+    console.warn('[aux] 暂时没有 tools 服务：skill-tools 扩展工具先不挂，第一次 pre-step 时再试一次；水位、时钟与路由照常。');
   }
 }

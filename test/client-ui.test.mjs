@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 
 import { DEFAULT_SETTINGS, MODULE_IDS as HOST_MODULE_IDS, normalizeSettings } from '../lib/settings.js';
 import { listSkillTools } from '../lib/skill-tools-catalog.js';
+import { createToolRegistry } from '../lib/tool-registry.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const source = readFileSync(join(root, 'client.js'), 'utf8');
@@ -292,10 +293,51 @@ async function openSettings({ locale, settings } = {}) {
 }
 
 /**
- * M14：挂一块设置页并切到「工具」tab。fetch 全内存：
- * GET /api/aux/skill-tools 用真实 listSkillTools 生成（与宿主同形），
- * GET /api/aux/skill-tools/<id>/doc 读真实 NOTES.md；POST /api/aux/settings 用 normalizeSettings 合并。
+ * v3 拆包后的「工具」tab 冒烟：fetch 全内存。
+ * 工具列表用真实 listSkillTools + 一个假注册表（三件假工具——核心不再知道具体工具，扩展登记什么就显示什么）；
+ * GET /api/aux/skill-tools/<id>/doc 返回登记项 readDoc() 的文本；
+ * POST /api/aux/settings 用 normalizeSettings 合并。
  */
+const TOOLS_FIXTURE = [
+  {
+    id: 'alpha_tool',
+    title: { zh: '甲工具 · alpha_tool', en: 'Alpha tool · alpha_tool' },
+    params: { zh: '参数甲（必填）', en: 'param alpha (required)' },
+    intro: { zh: '甲的中文介绍：第一件假扩展工具。', en: 'Alpha english intro: the first fake extension tool.' },
+    docPath: 'docs/alpha/NOTES.md',
+    doc: '# alpha 维护笔记\n第一件假工具的文档。',
+  },
+  {
+    id: 'beta_tool',
+    title: { zh: '乙工具 · beta_tool', en: 'Beta tool · beta_tool' },
+    params: { zh: '参数乙（可选）', en: 'param beta (optional)' },
+    intro: { zh: '乙的中文介绍：第二件假扩展工具。', en: 'Beta english intro: the second fake extension tool.' },
+    docPath: 'docs/beta/NOTES.md',
+    doc: '# beta 维护笔记\n第二件假工具的文档。',
+  },
+  {
+    id: 'gamma_tool',
+    title: { zh: '丙工具 · gamma_tool', en: 'Gamma tool · gamma_tool' },
+    params: { zh: '参数丙', en: 'param gamma' },
+    intro: { zh: '丙的中文介绍：第三件假扩展工具。', en: 'Gamma english intro: the third fake extension tool.' },
+    docPath: 'docs/gamma/NOTES.md',
+    doc: '# gamma 维护笔记\n第三件假工具的文档。',
+  },
+];
+const toolsRegistry = createToolRegistry();
+for (const t of TOOLS_FIXTURE) {
+  toolsRegistry.register({
+    id: t.id,
+    title: t.title,
+    params: t.params,
+    intro: t.intro,
+    docPath: t.docPath,
+    description: t.id + ' 的短描述',
+    readDoc: () => t.doc,
+    build: () => ({ name: t.id, description: t.id + ' 的短描述', parameters: {}, execute: async () => ({ ok: true }) }),
+  });
+}
+
 async function openTools({ locale, settings, moduleEnabled = true } = {}) {
   const rt = createRuntime();
   const plugin = loadPlugin(rt);
@@ -315,16 +357,15 @@ async function openTools({ locale, settings, moduleEnabled = true } = {}) {
         ok: moduleOn,
         moduleEnabled: moduleOn,
         ...(moduleOn ? {} : { disabled: true, error: '模块已关闭：skill-tools' }),
-        tools: listSkillTools(stored, { moduleEnabled: moduleOn }),
+        tools: listSkillTools(stored, { moduleEnabled: moduleOn, registry: toolsRegistry }),
       });
     }
     const docRoute = /^\/api\/aux\/skill-tools\/([^/]+)\/doc$/.exec(path);
     if (method === 'GET' && docRoute) {
       const id = decodeURIComponent(docRoute[1]);
-      const tool = listSkillTools(stored).find((t) => t.id === id);
+      const tool = toolsRegistry.get(id);
       if (!tool) return json(404, { ok: false, error: '未知工具：' + id });
-      const text = readFileSync(join(root, ...tool.docPath.split('/')), 'utf8');
-      return json(200, { ok: true, id, path: tool.docPath, text });
+      return json(200, { ok: true, id, path: tool.docPath, text: tool.readDoc() });
     }
     if (method === 'GET' && path === '/api/aux/settings') {
       return json(200, { ok: true, settings: JSON.parse(JSON.stringify(stored)) });
@@ -423,10 +464,10 @@ const compactTailCountOf = (s) => numberInputsOf(s)[3];
 const compactTailCharsOf = (s) => numberInputsOf(s)[4];
 const saveButtonOf = (s) => s.rt.findButtons(s.tree).find((b) => s.rt.textOf(b).trim() === '保存');
 const postsOf = (s) => s.calls.filter((c) => c.method === 'POST' && c.path === '/api/aux/settings');
-/** 设置页三个 textarea：先是「特殊提醒」，第二个是「会话压缩」里的「收尾提醒内容」，第三个是「获得心跳的会话 id」。 */
+/** 设置页四个 textarea：先是「特殊提醒」，第二个是「会话压缩」里的「收尾提醒内容」，第三个是「获得心跳的会话 id」，第四个是「心跳提醒内容」。 */
 const reminderTextareaOf = (s) => {
   const areas = s.rt.findInputs(s.tree).filter((i) => i.type === 'textarea');
-  assert.equal(areas.length, 3, '设置页应有 3 个 textarea（特殊提醒 + 收尾提醒内容 + 获得心跳的会话 id）');
+  assert.equal(areas.length, 4, '设置页应有 4 个 textarea（特殊提醒 + 收尾提醒内容 + 获得心跳的会话 id + 心跳提醒内容）');
   return areas[1];
 };
 
@@ -466,7 +507,7 @@ try {
     const zhKeys = Object.keys(zh).sort();
     const enKeys = Object.keys(en).sort();
     assert.deepEqual(zhKeys, enKeys, 'zh/en 的 key 必须一致（缺一个都算漏）');
-    assert.equal(zhKeys.length, 75, '字典 key 数 = 69（上一版）+ 清理前留原文的 6 个文案 key（条数/字数 的标题、提示、校验；中英同 key）');
+    assert.equal(zhKeys.length, 73, '字典 key 数 = v3 拆包把 12 个写死的工具标题/参数 key 移走后剩 73 个（中英同 key）');
     for (const key of zhKeys) {
       assert.equal(typeof zh[key], 'string', key + ' zh 应为字符串');
       assert.equal(typeof en[key], 'string', key + ' en 应为字符串');
@@ -511,8 +552,8 @@ try {
     assert.ok(en['modules.aux-reminders.desc'].includes('wrap-up band reminders'), '英文 aux-reminders 说明为当前真实内容');
     assert.ok(!/skill reminders/i.test(en['modules.aux-reminders.desc']), 'M17：英文也不再提技能提醒');
     assert.ok(!/session-rotation|handover nudges/i.test(en['modules.aux-reminders.desc']), '英文不再提换会话/交接催写');
-    assert.ok(zh['modules.skill-tools.desc'].includes('meme_lookup'), 'skill-tools 中文说明提到 meme_lookup');
-    assert.ok(en['modules.skill-tools.desc'].includes('meme_lookup'), 'skill-tools 英文说明提到 meme_lookup');
+    assert.ok(zh['modules.skill-tools.desc'].includes('扩展') && zh['modules.skill-tools.desc'].includes('dsh-yanyan-comfy'), 'skill-tools 中文说明：v3 拆包后由扩展登记工具');
+    assert.ok(en['modules.skill-tools.desc'].includes('extension package') && en['modules.skill-tools.desc'].includes('dsh-yanyan-comfy'), 'skill-tools 英文说明：扩展包登记工具');
     assert.equal(zh['compact.reminderTextLabel'], '收尾提醒内容', '收尾提醒内容标题');
     assert.equal(zh['compact.reminderTextPlaceholder'], '留空用默认文案', '占位写留空用默认文案');
     assert.ok(zh['compact.reminderTextHint'].includes('留空用默认文案'), '提示也写留空用默认文案');
@@ -745,18 +786,23 @@ try {
     await test('空闲心跳 UI：默认 10 分钟；分钟数 1–1440 校验；会话 id 逗号/换行解析，保存与回填', async () => {
       const idleNum = () => numberInputsOf(s)[10];
       const idleArea = () => s.rt.findInputs(s.tree).filter((i) => i.type === 'textarea')[2];
+      const idleText = () => s.rt.findInputs(s.tree).filter((i) => i.type === 'textarea')[3];
       assert.equal(idleNum().props.value, '10', '默认 10 分钟');
       assert.equal(idleArea().props.value, '', '默认没有会话（空 = 谁都不叫）');
+      assert.equal(idleText().props.value, '', '默认心跳文案留空（= 用内置默认）');
       await edit(s, idleNum(), '15');
       await edit(s, idleArea(), 'session-a, session-b\nsession-a');
+      await edit(s, idleText(), '自定义：自己定这一跳做什么');
       await save(s);
       const post = postsOf(s).at(-1);
       assert.ok(post, '应发保存请求');
       assert.equal(post.body.idleHeartbeatMinutes, 15);
       assert.deepEqual(post.body.idleHeartbeatSessions, ['session-a', 'session-b'], '逗号/换行分隔，去重');
       assert.equal(post.body.idleHeartbeatPeakEnabled, false, '默认不勾：高峰时段也心跳 false');
+      assert.equal(post.body.idleHeartbeatText, '自定义：自己定这一跳做什么', '心跳文案原样提交');
       assert.equal(idleNum().props.value, '15', '保存后回填 15');
       assert.ok(idleArea().props.value.includes('session-a'), '保存后回填会话 id');
+      assert.equal(idleText().props.value, '自定义：自己定这一跳做什么', '保存后回填心跳文案');
       const peakBox = () => s.rt.findInputs(s.tree).filter((i) => i.type === 'input' && i.props.type === 'checkbox').at(-1);
       assert.equal(peakBox().props.checked, false, '高峰开关默认不勾');
       await edit(s, peakBox(), true);
@@ -920,51 +966,49 @@ try {
     assert.ok(zh.meta.description.includes('compactReminderText') && en.meta.description.includes('compactReminderText'), '中英简介都应提到 compactReminderText');
   });
 
-  /* 11) M14「工具」tab：一张工具卡（名字 / 短介绍 / 参数 / 描述）、单工具开关保存、点「查看文档」才拉 NOTES.md 并只读展开 */
+  /* 11) v3「工具」tab：三张工具卡（名字 / 短介绍 / 参数 / 描述）全部来自扩展登记项；单工具开关保存；点「查看文档」才拉文档并只读展开 */
   {
     const s = await openTools();
-    await test('M14 工具 tab：一张工具卡（名字/短介绍/参数/描述）+ 总模块状态；单工具开关 POST skillToolsEnabled 整表；点「查看文档」才拉 NOTES.md 用只读 pre 展开', async () => {
+    await test('v3 工具 tab：三张工具卡来自扩展登记项（标题/介绍/参数/描述）；单工具开关 POST skillToolsEnabled 整表；点「查看文档」才拉文档用只读 pre 展开', async () => {
       const t = s.rt.textOf(s.tree);
       assert.ok(t.includes('总模块 skill-tools：已开启'), '顶部显示总模块状态');
       assert.ok(t.includes('总模块是总闸'), '总模块说明（总闸）');
       assert.ok(t.includes('已经挂上后再关掉的，调用会报「工具已关闭：<name>」'), '单工具开关说明');
-      assert.ok(t.includes('查梗 · meme_lookup'), '应显示工具卡 meme_lookup');
-      // 短介绍（干什么 / 什么时候用 / 注意点）
-      assert.ok(t.includes('梗Wiki 没收录不等于梗不存在'), '查梗短介绍：没收录≠不存在');
-      assert.ok(t.includes('最多 3 条'), '查梗短介绍：条数');
-      // 工具描述（短）也显示在卡上
-      assert.ok(t.includes('用前不用读技能'), '显示来自工具定义 description 的短描述');
-      // 参数摘要
-      assert.ok(t.includes('query（梗名或用语，必填）'), '查梗参数摘要');
-      // 文档路径写明；未点开后不拉文档
-      assert.ok(t.includes('skills/meme-lookup/NOTES.md'), '卡上写明维护文档路径');
+      for (const label of ['甲工具 · alpha_tool', '乙工具 · beta_tool', '丙工具 · gamma_tool']) {
+        assert.ok(t.includes(label), '应显示登记来的工具卡 ' + label);
+      }
+      assert.ok(t.includes('甲的中文介绍：第一件假扩展工具。'), '显示登记项的 intro');
+      assert.ok(t.includes('beta_tool 的短描述'), '显示登记项（或 build()）的 description');
+      assert.ok(t.includes('参数甲（必填）'), '显示登记项的参数摘要');
+      for (const rel of ['docs/alpha/NOTES.md', 'docs/beta/NOTES.md', 'docs/gamma/NOTES.md']) {
+        assert.ok(t.includes(rel), '卡上写明维护文档路径 ' + rel);
+      }
       assert.ok(s.calls.some((c) => c.method === 'GET' && c.path === '/api/aux/skill-tools'), '应 GET 工具列表');
       const docCalls = () => s.calls.filter((c) => c.method === 'GET' && /\/doc$/.test(c.path));
       assert.equal(docCalls().length, 0, '没点按钮前不拉任何文档');
-      assert.ok(!t.includes('# meme-lookup 维护笔记'), '未点开不显示文档正文');
+      assert.ok(!t.includes('# alpha 维护笔记'), '未点开不显示文档正文');
       assert.equal(nodesOfType(s.tree, 'pre').length, 0, '未点开没有 pre');
 
-      // 一张卡一个开关（默认开）
+      // 三张卡各一个开关（默认全开）
       const sw = switchesOf(s);
-      assert.equal(sw.length, 1, '一张卡一个开关');
-      assert.equal(sw[0].props['aria-checked'], true, 'meme_lookup 默认开');
+      assert.equal(sw.length, 3, '三张卡各一个开关');
+      sw.forEach((b, i) => assert.equal(b.props['aria-checked'], true, ['alpha_tool', 'beta_tool', 'gamma_tool'][i] + ' 默认开'));
       assert.equal(s.rt.textOf(sw[0]).trim(), '已开启');
       assert.equal(postsOf(s).length, 0, '只是看页面不发 POST');
 
-      // 点「查看文档」→ 才 GET /skill-tools/meme_lookup/doc，显示只读 pre 全文；再点收起；再点用缓存不重复拉
+      // 点第一张卡「查看文档」→ 才 GET /skill-tools/alpha_tool/doc，显示只读 pre 全文；再点收起；再点用缓存不重复拉
       const btn = (label) => s.rt.findButtons(s.tree).find((b) => s.rt.textOf(b).trim() === label);
-      assert.equal(s.rt.findButtons(s.tree).filter((b) => s.rt.textOf(b).trim() === '查看文档').length, 1, '一个「查看文档」按钮');
+      assert.equal(s.rt.findButtons(s.tree).filter((b) => s.rt.textOf(b).trim() === '查看文档').length, 3, '三张卡各一个「查看文档」按钮');
       btn('查看文档').props.onClick();
       s.tree = await s.rt.rerender();
       assert.equal(docCalls().length, 1, '点一次才拉一次文档');
-      assert.equal(docCalls()[0].path, '/api/aux/skill-tools/meme_lookup/doc', '按需文档接口路径');
+      assert.equal(docCalls()[0].path, '/api/aux/skill-tools/alpha_tool/doc', '按需文档接口路径');
       const tDoc = s.rt.textOf(s.tree);
-      assert.ok(tDoc.includes('# meme-lookup 维护笔记'), '展开后显示 NOTES.md 正文');
+      assert.ok(tDoc.includes('# alpha 维护笔记'), '展开后显示文档正文');
       assert.ok(tDoc.includes('只读'), '标明只读');
       const pres = nodesOfType(s.tree, 'pre');
       assert.equal(pres.length, 1, '维护文档用只读 pre 展示');
-      const memeNotes = readFileSync(join(root, 'skills', 'meme-lookup', 'NOTES.md'), 'utf8');
-      assert.equal(s.rt.textOf(pres[0]), memeNotes, 'pre 里是 NOTES.md 原文');
+      assert.equal(s.rt.textOf(pres[0]), TOOLS_FIXTURE[0].doc, 'pre 里是 readDoc() 的原文');
       assert.ok(btn('收起文档'), '展开后按钮变「收起文档」');
       btn('收起文档').props.onClick();
       s.tree = await s.rt.rerender();
@@ -974,31 +1018,39 @@ try {
       s.tree = await s.rt.rerender();
       assert.equal(nodesOfType(s.tree, 'pre').length, 1, '再点开又显示');
       assert.equal(docCalls().length, 1, '已拉到的文档不重复请求');
-      assert.equal(s.rt.textOf(nodesOfType(s.tree, 'pre')[0]), memeNotes);
 
-      // 关掉 meme_lookup → POST /settings 只带 skillToolsEnabled 整表，暂存别的设置不受影响；回填为关
-      switchesOf(s)[0].props.onClick();
+      // 点第二张卡的「查看文档」→ 拉的是 beta_tool 的文档
+      s.rt.findButtons(s.tree).filter((b) => s.rt.textOf(b).trim() === '查看文档')[0].props.onClick();
+      s.tree = await s.rt.rerender();
+      assert.equal(docCalls().length, 2);
+      assert.equal(docCalls()[1].path, '/api/aux/skill-tools/beta_tool/doc');
+      assert.ok(s.rt.textOf(s.tree).includes('# beta 维护笔记'), '第二张卡显示 beta_tool 的文档');
+
+      // 关掉 beta_tool → POST /settings 只带 skillToolsEnabled 整表，暂存别的设置不受影响；回填为关
+      switchesOf(s)[1].props.onClick();
       s.tree = await s.rt.rerender();
       await new Promise((r) => setTimeout(r, 0));
       s.tree = await s.rt.rerender();
       assert.equal(postsOf(s).length, 1, '点一下开关立刻保存一次');
       const post = postsOf(s).at(-1);
-      assert.deepEqual(post.body, { skillToolsEnabled: { meme_lookup: false } }, '只发 skillToolsEnabled 整表（沿用现有 settings 保存路径），别的不碰');
-      assert.deepEqual(s.readStored().skillToolsEnabled, { meme_lookup: false });
-      assert.equal(switchesOf(s)[0].props['aria-checked'], false, '保存后回填：meme_lookup 关');
+      assert.deepEqual(post.body, { skillToolsEnabled: { alpha_tool: true, beta_tool: false, gamma_tool: true } }, '只发 skillToolsEnabled 整表（动态键），别的不碰');
+      assert.deepEqual(s.readStored().skillToolsEnabled, { alpha_tool: true, beta_tool: false, gamma_tool: true });
+      assert.equal(switchesOf(s)[1].props['aria-checked'], false, '保存后回填：beta_tool 关');
+      assert.equal(switchesOf(s)[0].props['aria-checked'], true, 'alpha_tool 仍开');
+      assert.equal(switchesOf(s)[2].props['aria-checked'], true, 'gamma_tool 仍开');
       assert.ok(s.rt.textOf(s.tree).includes('已保存'), '显示已保存');
       // 原有设置没被这次保存冲掉
       assert.equal(s.readStored().clockIntervalHours, 6);
       assert.equal(s.readStored().modules['skill-tools'], true);
 
       // 再打开 → 第二次 POST 整表回到全开
-      switchesOf(s)[0].props.onClick();
+      switchesOf(s)[1].props.onClick();
       s.tree = await s.rt.rerender();
       await new Promise((r) => setTimeout(r, 0));
       s.tree = await s.rt.rerender();
       assert.equal(postsOf(s).length, 2);
-      assert.deepEqual(postsOf(s).at(-1).body.skillToolsEnabled, { meme_lookup: true });
-      assert.equal(switchesOf(s)[0].props['aria-checked'], true, '再打开回填为开');
+      assert.deepEqual(postsOf(s).at(-1).body.skillToolsEnabled, { alpha_tool: true, beta_tool: true, gamma_tool: true });
+      assert.equal(switchesOf(s)[1].props['aria-checked'], true, '再打开回填为开');
 
       // 顶部的「去设置改总模块开关」按钮切回设置 tab
       const toSettings = s.rt.findButtons(s.tree).find((b) => s.rt.textOf(b).trim() === '去设置改总模块开关');
@@ -1010,59 +1062,61 @@ try {
     });
   }
 
-  /* 12) M14 英文 locale：工具 tab 标签 / 工具卡 / 开关 / 文档按钮走英文，短介绍用 introEn */
+  /* 12) v3 英文 locale：工具 tab 标签 / 登记来的英文标题、参数、短介绍（introEn）、View notes 取文档 */
   {
     const enLocale = {
       register(ns, dicts) { assert.equal(ns, 'yanyanCoreSettings'); assert.ok(dicts.en); return () => {}; },
       bind(ns) { assert.equal(ns, 'yanyanCoreSettings'); return (key) => captured.dicts.en[key] ?? key; },
     };
     const s = await openTools({ locale: enLocale });
-    await test('M14 英文 locale：Tools tab、一张工具卡英文标题/参数/短介绍（introEn）、View notes 取文档', async () => {
+    await test('v3 英文 locale：Tools tab、登记项英文标题/参数/短介绍（introEn）、View notes 取文档', async () => {
       const t = s.rt.textOf(s.tree);
       assert.ok(t.includes('Skill-tools module: on'), '英文总模块状态');
       assert.ok(t.includes('The module switch is the master gate'), '英文总模块说明');
-      assert.ok(t.includes('Meme lookup · meme_lookup'));
-      assert.ok(t.includes('Not being on cnmeme.wiki does not mean the meme does not exist'), '英文查梗短介绍');
-      assert.ok(t.includes('Parameters: query (meme name or slang, required)'), '英文参数标签与摘要');
-      assert.ok(t.includes('Maintenance notes: skills/meme-lookup/NOTES.md'), '英文文档标签');
+      assert.ok(t.includes('Alpha tool · alpha_tool'));
+      assert.ok(t.includes('Beta tool · beta_tool'));
+      assert.ok(t.includes('Gamma tool · gamma_tool'));
+      assert.ok(t.includes('Alpha english intro: the first fake extension tool.'), '英文用 introEn');
+      assert.ok(t.includes('Parameters: param alpha (required)'), '英文参数标签与摘要');
+      assert.ok(t.includes('Maintenance notes: docs/alpha/NOTES.md'), '英文文档标签');
       assert.ok(t.includes('View notes'));
       assert.ok(t.includes('Open Settings to change the module switch'));
-      assert.ok(!t.includes('查梗 · meme_lookup'), '英文下不混中文工具标题');
-      assert.ok(!t.includes('查梗时用：给一个梗名或网络用语'), '英文下用 introEn 不显示中文介绍');
-      assert.equal(switchesOf(s).length, 1);
+      assert.ok(!t.includes('甲工具 · alpha_tool'), '英文下不混中文工具标题');
+      assert.ok(!t.includes('甲的中文介绍'), '英文下用 introEn 不显示中文介绍');
+      assert.equal(switchesOf(s).length, 3);
       switchesOf(s).forEach((b) => assert.equal(s.rt.textOf(b).trim(), 'On', '英文开关按钮应为 On'));
       s.rt.findButtons(s.tree).find((b) => s.rt.textOf(b).trim() === 'View notes').props.onClick();
       s.tree = await s.rt.rerender();
       const td = s.rt.textOf(s.tree);
-      assert.ok(td.includes('Maintenance notes: skills/meme-lookup/NOTES.md (read-only)'), '英文文档标题 + 只读');
+      assert.ok(td.includes('Maintenance notes: docs/alpha/NOTES.md (read-only)'), '英文文档标题 + 只读');
       assert.ok(td.includes('Hide notes'));
-      assert.ok(td.includes('# meme-lookup 维护笔记'), '文档正文原样');
+      assert.ok(td.includes('# alpha 维护笔记'), '文档正文原样');
     });
   }
 
-  /* 13) M14 总模块关闭：顶部说明 + 工具卡仍在（可看文档、单工具开关照常存） */
+  /* 13) v3 总模块关闭：顶部说明 + 三张卡仍在（可看文档、单工具开关照常存） */
   {
     const s = await openTools({ moduleEnabled: false });
-    await test('M14 总模块关闭：显示已关闭说明，工具卡仍在（可看文档、开关仍能保存），不误报成打开', async () => {
+    await test('v3 总模块关闭：显示已关闭说明，三张登记卡仍在（可看文档、开关仍能保存），不误报成打开', async () => {
       const t = s.rt.textOf(s.tree);
       assert.ok(t.includes('总模块 skill-tools：已关闭'), '显示总模块已关闭');
-      assert.ok(t.includes('总模块已关闭：工具当前都不挂载'), '总模块关闭说明');
-      assert.ok(t.includes('查梗 · meme_lookup'), '工具卡仍显示');
-      assert.equal(switchesOf(s).length, 1, '单工具开关照常显示');
+      assert.ok(t.includes('总模块已关闭：扩展工具当前都不挂载'), '总模块关闭说明');
+      assert.ok(t.includes('甲工具 · alpha_tool') && t.includes('乙工具 · beta_tool') && t.includes('丙工具 · gamma_tool'), '三张卡仍显示');
+      assert.equal(switchesOf(s).length, 3, '单工具开关照常显示');
       assert.ok(!t.includes('总模块 skill-tools：已开启'));
       // 只读文档与总模块无关，仍能点开看
       s.rt.findButtons(s.tree).find((b) => s.rt.textOf(b).trim() === '查看文档').props.onClick();
       s.tree = await s.rt.rerender();
-      assert.ok(s.rt.textOf(s.tree).includes('# meme-lookup 维护笔记'), '总模块关着也能看维护文档');
+      assert.ok(s.rt.textOf(s.tree).includes('# alpha 维护笔记'), '总模块关着也能看维护文档');
       // 单工具开关仍能保存（只存单工具表，不带 modules）
-      switchesOf(s)[0].props.onClick();
+      switchesOf(s)[2].props.onClick();
       s.tree = await s.rt.rerender();
       await new Promise((r) => setTimeout(r, 0));
       s.tree = await s.rt.rerender();
       const post = postsOf(s).at(-1);
       assert.ok(post, '应发保存请求');
-      assert.deepEqual(post.body, { skillToolsEnabled: { meme_lookup: false } }, '只发单工具表，不改总模块开关');
-      assert.deepEqual(s.readStored().skillToolsEnabled, { meme_lookup: false });
+      assert.deepEqual(post.body, { skillToolsEnabled: { alpha_tool: true, beta_tool: true, gamma_tool: false } }, '只发单工具表，不改总模块开关');
+      assert.deepEqual(s.readStored().skillToolsEnabled, { alpha_tool: true, beta_tool: true, gamma_tool: false });
     });
   }
 

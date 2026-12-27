@@ -22,8 +22,8 @@ import {
   DEFAULT_MODULES,
   DEFAULT_SETTINGS,
   DEFAULT_SKILL_TOOLS_ENABLED,
+  IDLE_HEARTBEAT_TEXT_MAX,
   MODULE_IDS,
-  SKILL_TOOL_IDS,
   compactBackupDirOf,
   coreDirOf,
   inScope,
@@ -156,12 +156,14 @@ try {
     // recallQuestionThreshold / recallThinkingThreshold（4 项）= 38 项。
     // 2026-12-24 空闲心跳加高峰时段开关 idleHeartbeatPeakEnabled = 39 项。
     // 2026-12-25 加清理前保留对话原文的 compactTailCount / compactTailMaxChars = 41 项。
-    assert.equal(Object.keys(DEFAULT_SETTINGS).length, 41);
+    // 2026-12-27 心跳提示自定义文案 idleHeartbeatText = 42 项。
+    assert.equal(Object.keys(DEFAULT_SETTINGS).length, 42);
     assert.equal(DEFAULT_SETTINGS.modules['core-recall'], false, '联想模块默认关');
     assert.equal(DEFAULT_SETTINGS.modules['idle-heartbeat'], false, '空闲心跳模块默认关');
     assert.equal(DEFAULT_SETTINGS.idleHeartbeatMinutes, 10);
     assert.deepEqual([...DEFAULT_SETTINGS.idleHeartbeatSessions], []);
     assert.equal(DEFAULT_SETTINGS.idleHeartbeatPeakEnabled, false, '高峰时段也心跳默认不勾');
+    assert.equal(DEFAULT_SETTINGS.idleHeartbeatText, '', '心跳提示默认留空 = 用内置文案');
     assert.deepEqual({ ...DEFAULT_SETTINGS.recallSources }, { d: true, handover: true, people: true, diary: true });
     assert.equal(DEFAULT_SETTINGS.recallModel, 'qwen3-embedding:0.6b');
     assert.equal(DEFAULT_SETTINGS.recallUrl, 'http://127.0.0.1:11434');
@@ -194,11 +196,9 @@ try {
     ]);
     assert.equal(Object.values(DEFAULT_SETTINGS.modules).filter((v) => v === true).length, 10);
     assert.equal(Object.values(DEFAULT_SETTINGS.modules).filter((v) => v !== true).length, 2);
-    // M14：单工具开关表默认全开（仍只挂在 skill-tools 这一个模块下，不新增模块 id）
-    assert.deepEqual(Object.keys(DEFAULT_SETTINGS.skillToolsEnabled).sort(), ['meme_lookup']);
-    assert.equal(Object.values(DEFAULT_SETTINGS.skillToolsEnabled).every((v) => v === true), true);
+    // M14/v3：单工具开关表由扩展登记，核心的出厂默认不再写死任何工具 id（空表 = 没覆盖时全开）
+    assert.deepEqual({ ...DEFAULT_SETTINGS.skillToolsEnabled }, {});
     assert.deepEqual({ ...DEFAULT_SETTINGS.skillToolsEnabled }, { ...DEFAULT_SKILL_TOOLS_ENABLED });
-    assert.deepEqual([...SKILL_TOOL_IDS], ['meme_lookup']);
     for (const gone of REMOVED_KEYS) {
       assert.equal(gone in DEFAULT_SETTINGS, false, `${gone} 应从出厂默认里删掉`);
     }
@@ -816,7 +816,12 @@ try {
       modules: { ...DEFAULT_SETTINGS.modules },
       // M14：单工具开关（非默认值，验证能原样写回 / 读回）
       skillToolsEnabled: {
+        market_quote: true,
+        contact_sheet: false,
         meme_lookup: true,
+        comfy_il: true,
+        comfy_anima: true,
+        comfy_moss: true,
       },
       // 2026-12-22 联想 / 灵活注入（非默认值，验证能原样写回 / 读回）
       recallSources: { d: true, handover: false, people: true, diary: false },
@@ -833,6 +838,7 @@ try {
       idleHeartbeatMinutes: 7,
       idleHeartbeatSessions: ['session-a'],
       idleHeartbeatPeakEnabled: true,
+      idleHeartbeatText: '自定义心跳提醒：醒一醒，想做什么自己定。',
     };
     writeSettings(file, value);
     const raw = readFileSync(file, 'utf8');
@@ -900,6 +906,7 @@ try {
       idleHeartbeatMinutes: DEFAULT_SETTINGS.idleHeartbeatMinutes,
       idleHeartbeatSessions: [...DEFAULT_SETTINGS.idleHeartbeatSessions],
       idleHeartbeatPeakEnabled: DEFAULT_SETTINGS.idleHeartbeatPeakEnabled,
+      idleHeartbeatText: DEFAULT_SETTINGS.idleHeartbeatText,
     });
   });
 
@@ -1227,6 +1234,26 @@ try {
     assert.deepEqual(input, snapshot);
   });
 
+  test('2026-12-27 idleHeartbeatText：默认 \'\'；trim+4000 上限；内部换行保留；显式非字符串→\'\'；缺省回落 base（partial POST 不冲掉）', () => {
+    assert.equal(DEFAULT_SETTINGS.idleHeartbeatText, '');
+    assert.equal(IDLE_HEARTBEAT_TEXT_MAX, 4000);
+    assert.equal(normalizeSettings({}, BASE).idleHeartbeatText, '');
+    assert.equal(normalizeSettings({ idleHeartbeatText: '  醒一醒，自己定。  ' }, BASE).idleHeartbeatText, '醒一醒，自己定。');
+    assert.equal(normalizeSettings({ idleHeartbeatText: '第一行\n\n第二行' }, BASE).idleHeartbeatText, '第一行\n\n第二行', '内部换行保留');
+    assert.equal(normalizeSettings({ idleHeartbeatText: '   ' }, BASE).idleHeartbeatText, '', '纯空白 → \'\'');
+    const capped = normalizeSettings({ idleHeartbeatText: `  ${'字'.repeat(4500)}  ` }, BASE).idleHeartbeatText;
+    assert.equal(capped.length, 4000);
+    assert.equal(capped, '字'.repeat(4000));
+    const baseCustom = { ...BASE, idleHeartbeatText: 'base 的自定义心跳文案' };
+    for (const bad of [null, 123, true, false, [], {}, () => {}]) {
+      assert.equal(normalizeSettings({ idleHeartbeatText: bad }, baseCustom).idleHeartbeatText, '', `idleHeartbeatText=${String(bad)} 显式非字符串应规整为 ''`);
+    }
+    assert.equal(normalizeSettings({}, baseCustom).idleHeartbeatText, 'base 的自定义心跳文案');
+    assert.equal(normalizeSettings({ idleHeartbeatText: '   ' }, baseCustom).idleHeartbeatText, '', '显式空白 → 清掉');
+    assert.equal(normalizeSettings({}, { ...BASE, idleHeartbeatText: 123 }).idleHeartbeatText, '', 'base 非字符串 → 默认空串');
+    assert.equal(normalizeSettings({ clockIntervalHours: 9 }, {}).idleHeartbeatText, '');
+  });
+
   test('2026-12-25 compactTailCount / compactTailMaxChars：默认 6 / 1500；0 合法=不留；只收 0–50 / 0–20000 整数；非法回落 base → 默认', () => {
     assert.equal(DEFAULT_SETTINGS.compactTailCount, 6);
     assert.equal(DEFAULT_SETTINGS.compactTailMaxChars, 1500);
@@ -1253,42 +1280,35 @@ try {
     assert.equal(normalizeSettings({ compactTailCount: 0, compactTailMaxChars: 0 }, base).compactTailMaxChars, 0, '显式 0 保留（=关闭）');
   });
 
-  test('M14 skillToolsEnabled：默认全开；旧设置无此字段→全开；只认布尔；未知键丢掉', () => {
-    assert.deepEqual({ ...DEFAULT_SKILL_TOOLS_ENABLED }, { meme_lookup: true });
-    // 旧设置（没有该字段）/空输入 / 非法整体 → 全开
+  test('M14 skillToolsEnabled：键由扩展登记（核心不写死）；缺省当开；只认布尔；按工具单独关；不冲掉别的', () => {
+    assert.deepEqual({ ...DEFAULT_SKILL_TOOLS_ENABLED }, {});
+    // 旧设置（没有该字段）/空输入 / 非法整体 → 空表 ⇒ 所有工具缺省当开
     for (const input of [{}, { clockIntervalHours: 9 }, { skillToolsEnabled: null }, { skillToolsEnabled: [] },
       { skillToolsEnabled: 'x' }, { skillToolsEnabled: 42 }, { skillToolsEnabled: true }]) {
       const out = normalizeSettings(input, {});
-      assert.deepEqual(out.skillToolsEnabled, { meme_lookup: true },
-        `输入 ${JSON.stringify(input)} 应回落全开`);
+      assert.deepEqual(out.skillToolsEnabled, {}, `输入 ${JSON.stringify(input)} 应给空表（全开）`);
     }
-    // 关掉唯一工具
-    const off = normalizeSettings({ skillToolsEnabled: { meme_lookup: false } }, {});
-    assert.deepEqual(off.skillToolsEnabled, { meme_lookup: false });
-    assert.equal(skillToolEnabled(off, 'meme_lookup'), false);
-    // 非布尔值 → 回落 base → 默认 true
+    // 任意合法 id 都可以出现（核心不再只认旧的那张清单）；关一个不影响别的
+    const off = normalizeSettings({ skillToolsEnabled: { contact_sheet: false, new_tool_x: false } }, {});
+    assert.deepEqual(off.skillToolsEnabled, { contact_sheet: false, new_tool_x: false });
+    assert.equal(skillToolEnabled(off, 'contact_sheet'), false);
+    assert.equal(skillToolEnabled(off, 'new_tool_x'), false);
+    assert.equal(skillToolEnabled(off, 'market_quote'), true, '没登记的键 = 缺省开');
+    // 非布尔值不进表（丢键 = 缺省开）
     for (const bad of ['false', 'true', 0, 1, null, undefined, [], {}, () => {}]) {
-      for (const id of SKILL_TOOL_IDS) {
-        const out = normalizeSettings({ skillToolsEnabled: { [id]: bad } }, {});
-        assert.equal(out.skillToolsEnabled[id], true, `${id}=${String(bad)} 应回落默认 true`);
-      }
+      const out = normalizeSettings({ skillToolsEnabled: { market_quote: bad } }, {});
+      assert.deepEqual(out.skillToolsEnabled, {}, `market_quote=${String(bad)} 应丢掉`);
+      assert.equal(skillToolEnabled(out, 'market_quote'), true);
     }
-    // 未知键丢掉（含已移除的 contact_sheet）；合法键保留
-    const unknown = normalizeSettings({ skillToolsEnabled: { 'not-a-tool': false, contact_sheet: true, meme_lookup: false } }, {});
-    assert.deepEqual(Object.keys(unknown.skillToolsEnabled), ['meme_lookup']);
-    assert.equal('not-a-tool' in unknown.skillToolsEnabled, false);
-    assert.equal('contact_sheet' in unknown.skillToolsEnabled, false);
-    assert.equal(unknown.skillToolsEnabled.meme_lookup, false);
-    // 部分提交：缺的键回落 base；给了的键按新值
-    const base = { skillToolsEnabled: { meme_lookup: false } };
-    const partial = normalizeSettings({ skillToolsEnabled: { meme_lookup: true } }, base);
-    assert.deepEqual(partial.skillToolsEnabled, { meme_lookup: true });
-    assert.deepEqual(normalizeSettings({ skillToolsEnabled: {} }, base).skillToolsEnabled, { meme_lookup: false });
-    // base 里是非法值 → 再回落默认 true
-    const badBase = normalizeSettings({ skillToolsEnabled: { meme_lookup: 'no' } }, {}).skillToolsEnabled;
-    assert.deepEqual(badBase, { meme_lookup: true });
+    // 部分提交：缺的键回落 base（partial POST 不冲掉别的工具）
+    const base = { skillToolsEnabled: { market_quote: true, contact_sheet: false, new_tool_x: true } };
+    const partial = normalizeSettings({ skillToolsEnabled: { market_quote: false } }, base);
+    assert.deepEqual(partial.skillToolsEnabled, { market_quote: false, contact_sheet: false, new_tool_x: true });
+    // base 里是非法值 → 不进表（缺省当开）
+    const badBase = normalizeSettings({ skillToolsEnabled: { market_quote: 'no' } }, { skillToolsEnabled: { market_quote: true, contact_sheet: true } }).skillToolsEnabled;
+    assert.deepEqual(badBase, { market_quote: true, contact_sheet: true });
     // 结果总是新对象、幂等、不改入参
-    const input = { skillToolsEnabled: { meme_lookup: false } };
+    const input = { skillToolsEnabled: { contact_sheet: false } };
     const snap = JSON.parse(JSON.stringify(input));
     const once = normalizeSettings(input, {});
     normalizeSettings(input, {});
@@ -1297,19 +1317,19 @@ try {
     assert.notEqual(once.skillToolsEnabled, DEFAULT_SETTINGS.skillToolsEnabled);
     assert.notEqual(once.skillToolsEnabled, DEFAULT_SKILL_TOOLS_ENABLED);
     // 总模块开关与单工具开关互不连带：关掉 skill-tools 模块不把单工具表改成 false
-    const modOff = normalizeSettings({ modules: { 'skill-tools': false }, skillToolsEnabled: { meme_lookup: false } }, {});
+    const modOff = normalizeSettings({ modules: { 'skill-tools': false }, skillToolsEnabled: { market_quote: false } }, {});
     assert.equal(modOff.modules['skill-tools'], false);
-    assert.deepEqual(modOff.skillToolsEnabled, { meme_lookup: false });
+    assert.deepEqual(modOff.skillToolsEnabled, { market_quote: false });
   });
 
   test('M14 skillToolEnabled：缺字段 / 缺键 / 非 false 都算开；只有 === false 才关', () => {
-    assert.equal(skillToolEnabled({}, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled(null, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled({ skillToolsEnabled: {} }, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled({ skillToolsEnabled: { meme_lookup: true } }, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled({ skillToolsEnabled: { meme_lookup: 'false' } }, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled({ skillToolsEnabled: { meme_lookup: 0 } }, 'meme_lookup'), true);
-    assert.equal(skillToolEnabled({ skillToolsEnabled: { meme_lookup: false } }, 'meme_lookup'), false);
+    assert.equal(skillToolEnabled({}, 'market_quote'), true);
+    assert.equal(skillToolEnabled(null, 'market_quote'), true);
+    assert.equal(skillToolEnabled({ skillToolsEnabled: {} }, 'contact_sheet'), true);
+    assert.equal(skillToolEnabled({ skillToolsEnabled: { contact_sheet: true } }, 'contact_sheet'), true);
+    assert.equal(skillToolEnabled({ skillToolsEnabled: { contact_sheet: 'false' } }, 'contact_sheet'), true);
+    assert.equal(skillToolEnabled({ skillToolsEnabled: { contact_sheet: 0 } }, 'contact_sheet'), true);
+    assert.equal(skillToolEnabled({ skillToolsEnabled: { contact_sheet: false } }, 'contact_sheet'), false);
     assert.equal(skillToolEnabled({ skillToolsEnabled: { contact_sheet: false } }, 'meme_lookup'), true);
   });
 

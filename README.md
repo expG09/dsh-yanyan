@@ -65,6 +65,30 @@ B 区按「周期」走：会话第一次 pre-step 是一个周期，之后每�
 
 不自动注入。只由工具（`core_search` / `core_read` 等）按需搜索、读取。
 
+## 扩展工具（v3 起）
+
+核心不再内置具体工具。单独的扩展包通过核心提供的 Cordis 服务 `yanyanCore` 登记自己的工具：
+
+```js
+export const inject = ['yanyanCore'];   // 没有核心就不激活
+
+export function apply(ctx) {
+  const yanyan = ctx.yanyanCore;        // { apiVersion, diag, getSettings, registerTool }
+  ctx.effect(() => yanyan.registerTool({
+    id: 'my_tool',
+    build: () => ({ name: 'my_tool', description: '...', parameters: {}, output: { /* ... */ }, execute: async () => ({ ok: true }) }),
+    title: { zh: '我的工具', en: 'My tool' },
+    params: { zh: '...', en: '...' },
+    intro: { zh: '...', en: '...' },
+    docPath: 'docs/my_tool.md',
+    readDoc: () => '...',
+  }));
+}
+```
+
+工具由 `modules['skill-tools']` 总闸和 `settings.skillToolsEnabled[id]` 单工具开关控制；设置页的「工具」tab 会列出已登记的扩展工具。
+服务成员、descriptor 字段、挂载与开关语义、HTTP 接口见 [docs/EXTENSIONS.md](docs/EXTENSIONS.md)。
+
 ## 许可
 
 Apache License 2.0，见 `LICENSE`。

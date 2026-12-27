@@ -60,6 +60,8 @@ try {
     },
   };
   let pressureTokens = 120;
+  /** v3 拆包：核心会 provide('yanyanCore')，扩展包就是通过这个服务登记工具的。 */
+  const services = {};
   const ctx = {
     effect(fn, _label) {
       const dispose = fn();
@@ -74,11 +76,16 @@ try {
       if (name === 'tools') return fakeTools;
       return undefined; // webServer 不存在 / tools 可用
     },
+    provide(name, value) {
+      services[name] = value;
+      return () => { delete services[name]; };
+    },
     tokenMeter: {
       contextPressure: () => ({ pressureTokens, contextWindow: 1000 }),
     },
   };
   apply(ctx, {});
+  const yanyanCore = services.yanyanCore;
 
   /** 模拟 cordis 的 prepend 顺序：后注册的 prepend 在最前面（unshift）。 */
   function orderedPreSteps() {
@@ -125,7 +132,7 @@ try {
       .filter((m) => m.source?.kind === 'core')
       .map((m) => m.source.sections[0].name);
 
-  await test('W1. apply 后：pre-step 四个 handler（2026-12-22 联想最外层，其内 M10 compact、core、aux），八个 core_* 工具 + skill-tools 一个工具已注册', () => {
+  await test('W1. apply 后：pre-step 四个 handler，八个 core_* 工具已注册；yanyanCore 服务就绪（扩展工具要另外登记）', () => {
     const preSteps = orderedPreSteps();
     assert.equal(preSteps.length, 4, '应有 aux 原有 + 核心 + M10 compact + 联想（2026-12-22）四个 pre-step handler');
     assert.equal(preSteps[0].options.prepend, true);
@@ -141,10 +148,34 @@ try {
       'core_restore',
       'core_search',
       'core_write',
-      'meme_lookup',
-    ]);
+    ], 'v3 拆包后核心只注册自己的 core_* 工具；扩展工具由扩展包登记');
     assert.equal(typeof toolsMap.get('core_search').execute, 'function');
-    assert.equal(typeof toolsMap.get('meme_lookup').execute, 'function');
+    assert.ok(yanyanCore && typeof yanyanCore.registerTool === 'function', '应 provide yanyanCore 服务');
+    assert.equal(typeof yanyanCore.getSettings, 'function');
+    assert.equal(typeof yanyanCore.diag, 'function');
+  });
+
+  await test('W1b. 扩展工具登记 → 下一次 pre-step 的 sync 挂上；单工具开关关掉的不挂；撤销登记 → sync 注销', async () => {
+    const def = (id) => ({
+      id,
+      title: { zh: `${id} 中文`, en: `${id} en` },
+      params: { zh: `${id} 参数`, en: `${id} params` },
+      intro: { zh: '介绍', en: 'intro' },
+      docPath: `docs/${id}.md`,
+      readDoc: () => `doc ${id}`,
+      build: () => ({ name: id, description: `${id} desc`, parameters: {}, execute: async () => ({ ok: true }) }),
+    });
+    const disposeFake = yanyanCore.registerTool(def('fake_tool'));
+    await runPreStep({ agent, turn: 99, step: 2 });
+    assert.equal(toolsMap.has('fake_tool'), true, '登记后下一次 pre-step 应挂上');
+    const res = await toolsMap.get('fake_tool').execute({});
+    assert.deepEqual(res, { ok: true });
+    const settings = yanyanCore.getSettings();
+    assert.equal('fake_tool' in (settings.skillToolsEnabled ?? {}), false, '单工具开关缺省当开');
+    disposeFake();
+    await runPreStep({ agent, turn: 100, step: 2 });
+    assert.equal(toolsMap.has('fake_tool'), false, '撤销登记后下一次 pre-step 应把宿主里的工具注销');
+    await runPreStep({ agent, turn: 101, step: 2 });
   });
 
   await test('W2. 第一轮 step=1：aux 原消息在前，核心 A / B（开场）追加在后；source.kind=core、带唯一 id', async () => {

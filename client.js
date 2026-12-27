@@ -26,7 +26,7 @@
  *   - Tabs：核心（A/B/C/D 条目：新建、编辑、启停、软删、修改记录）、交接（待做区 + 每日 + 旧天库历史）、日记（想说池 + 按天看日记，只读）、
  *     人物（增改）、技能（列表、读/改全文、新建、删前确认、开关）、
  *     垃圾箱（恢复）、制度（只读 <coreDir>/docs/记录制度.md 整段 pre-wrap）、
- *     工具（M14 附带工具管理页：skill-tools 总模块状态 + 一张工具卡（meme_lookup），
+ *     工具（M14 附带工具管理页：skill-tools 总模块状态 + 六张工具卡（market_quote / contact_sheet / meme_lookup / comfy_il / comfy_anima / comfy_moss），
  *     每张有短介绍、参数、单工具开关；维护文档 NOTES.md 点「查看文档」才按需 GET /skill-tools/<id>/doc，只读 pre）、
  *     设置（原有全部设置 + 核心数据目录/token 预算/四区注入开关）。
  *   - A/B/C/D 每个区 tab 顶部有该区的写指南（放什么 / 怎么写 / 给谁看 / 总则）。
@@ -105,11 +105,11 @@ window.__ModuleLoader__.load({
         'modules.core-compact.name': '会话压缩 · core-compact',
         'modules.core-compact.desc': '只管压缩：dry 只记账、live 备份成功后真清会话，以及清理前备份；关掉后不压缩、不备份、不清会话。收尾带提醒归 aux-reminders 管，照旧。',
         'modules.skill-tools.name': '技能工具 · skill-tools',
-        'modules.skill-tools.desc': '把操作型技能包成工具：meme_lookup 查梗；笔记在插件 skills/ 里，不用先读技能。关掉后该工具不挂载或不可用。',
+        'modules.skill-tools.desc': '扩展工具托管的总闸：v3 拆包后核心不再写死工具清单，各个扩展包（dsh-yanyan-comfy / market / media / meme / novel-reader 等）自己登记工具，这里统一挂载、按单工具开关放行。关掉后所有已登记的扩展工具都不挂载或不可用。',
         'modules.core-recall.name': '联想 · core-recall',
         'modules.core-recall.desc': '有新的用户消息时，用 Ollama 嵌入在旧记录里找最相似的几条递到眼前（过阈值才注，条目前带〔想起〕）。默认关；来源（按需区 D / 交接 / 人物 / 日记）在下面「联想 · 灵活注入」里勾。',
         'modules.idle-heartbeat.name': '空闲心跳 · idle-heartbeat',
-        'modules.idle-heartbeat.desc': '指定的会话安静满 N 分钟后，自己醒一次（投一条心跳提示）：翻翻待办、日记、想说池，想做什么做什么，也可以不做。只认下面填的会话 id；默认关。',
+        'modules.idle-heartbeat.desc': '指定的会话安静满 N 分钟后，自己醒一次（投一条心跳提示），想做什么自己决定，也可以不做。只认下面填的会话 id；默认关。',
         'compact.title': '会话压缩',
         'compact.modeLabel': '压缩模式（只管清不清会话）',
         'compact.modeHint': '只决定到点后清不清会话：off = 不动会话；dry = 只演练（只记账，不清会话）；live = 备份成功后真清会话。默认 off。提醒不随它开关——收尾带提醒归 aux-reminders 管，跟 compactMode、core-compact 都无关。',
@@ -134,7 +134,7 @@ window.__ModuleLoader__.load({
         'tools.lang': 'zh',
         'tools.moduleOn': '总模块 skill-tools：已开启',
         'tools.moduleOff': '总模块 skill-tools：已关闭',
-        'tools.moduleHint': '总模块是总闸：关掉后这些工具都不挂载、都不可用；单工具开关照常保存，等总闸打开后下一次轮次生效。总开关在「设置 → 模块 → 技能工具 · skill-tools」里改。',
+        'tools.moduleHint': '总模块是总闸：关掉后所有扩展工具都不挂载、都不可用；单工具开关照常保存，等总闸打开后下一次轮次生效。总开关在「设置 → 模块 → 技能工具 · skill-tools」里改。工具由各自安装的扩展包提供，没装扩展时这里是空的。',
         'tools.openSettings': '去设置改总模块开关',
         'tools.switchHint': '单工具开关只管自己：关掉后该工具不注册；已经挂上后再关掉的，调用会报「工具已关闭：<name>」，其它工具不受影响。重新打开后，下一次轮次自动挂回。改一下立刻保存。',
         'tools.saving': '保存中…',
@@ -153,9 +153,7 @@ window.__ModuleLoader__.load({
         'tools.loadFailed': '读取工具列表失败：',
         'tools.retry': '重试',
         'tools.empty': '宿主没有返回工具。',
-        'tools.moduleOffNote': '总模块已关闭：工具当前都不挂载；单工具开关照常保存，等总模块打开后生效。',
-        'tools.meme_lookup.name': '查梗 · meme_lookup',
-        'tools.meme_lookup.params': 'query（梗名或用语，必填）',
+        'tools.moduleOffNote': '总模块已关闭：扩展工具当前都不挂载；单工具开关照常保存，等总模块打开后生效。',
       },
       en: {
         'modules.title': 'Modules',
@@ -183,11 +181,11 @@ window.__ModuleLoader__.load({
         'modules.core-compact.name': 'Session compaction · core-compact',
         'modules.core-compact.desc': 'Compression only: dry runs that only log, live cleaning after a backup succeeds, and pre-cleanup backups. When off, nothing is compressed, backed up or cleaned; wrap-up band reminders belong to aux-reminders and keep working.',
         'modules.skill-tools.name': 'Skill tools · skill-tools',
-        'modules.skill-tools.desc': 'Turns operational skills into tools: meme_lookup looks up memes on cnmeme.wiki. Notes live under the bundled skills/ folder; no need to read a skill first. When off, this tool is not mounted or usable.',
+        'modules.skill-tools.desc': 'The master gate for hosted extension tools: since the v3 package split the core no longer hard-codes a tool list. Separate extension packages (dsh-yanyan-comfy, -market, -media, -meme, -novel-reader and so on) register their own tools; this module mounts them and enforces per-tool switches. When off, no registered extension tool is mounted or usable.',
         'modules.core-recall.name': 'Recall · core-recall',
         'modules.core-recall.desc': 'On a new user message, embeds it with Ollama and surfaces the closest old records (only above the threshold, clearly marked as optional). Off by default; pick sources (D zone / handover / people / diary) under Recall below.',
         'modules.idle-heartbeat.name': 'Idle heartbeat · idle-heartbeat',
-        'modules.idle-heartbeat.desc': 'After a listed session has been quiet for N minutes, wakes it once with a heartbeat prompt: check your own todo, diary and wish list — do something or nothing. Only sessions you list below get heartbeats; off by default.',
+        'modules.idle-heartbeat.desc': 'After a listed session has been quiet for N minutes, wakes it once with a heartbeat prompt — decide for yourself what to do, or do nothing. Only sessions you list below get heartbeats; off by default.',
         'compact.title': 'Session compaction',
         'compact.modeLabel': 'Compaction mode (cleaning only)',
         'compact.modeHint': 'Only decides whether a session is cleaned: off = leave the session alone; dry = dry run (logs only, never cleans); live = cleans the session for real after a backup succeeds. Default: off. Reminders do not depend on it — wrap-up band reminders are handled by the aux-reminders module, regardless of compactMode or core-compact.',
@@ -212,7 +210,7 @@ window.__ModuleLoader__.load({
         'tools.lang': 'en',
         'tools.moduleOn': 'Skill-tools module: on',
         'tools.moduleOff': 'Skill-tools module: off',
-        'tools.moduleHint': 'The module switch is the master gate: when off, none of these tools is mounted or usable. Per-tool switches still save and take effect on the next turn after the gate is turned back on. Change the gate in Settings → Modules → Skill tools · skill-tools.',
+        'tools.moduleHint': 'The module switch is the master gate: when off, no extension tool is mounted or usable. Per-tool switches still save and take effect on the next turn after the gate is turned back on. Change the gate in Settings → Modules → Skill tools · skill-tools. Tools come from the extension packages you installed; with none installed this page is empty.',
         'tools.openSettings': 'Open Settings to change the module switch',
         'tools.switchHint': 'A per-tool switch only controls its own tool: when off, the tool is not registered; if it was already mounted, calling it fails with "工具已关闭：<name>" while the others keep working. Turn it back on and it is re-mounted on the next turn. Each click saves immediately.',
         'tools.saving': 'Saving…',
@@ -231,9 +229,7 @@ window.__ModuleLoader__.load({
         'tools.loadFailed': 'Failed to load tools: ',
         'tools.retry': 'Retry',
         'tools.empty': 'The host returned no tools.',
-        'tools.moduleOffNote': 'The module switch is off, so none of the tools are mounted. Per-tool switches still save and will take effect once the module is turned on.',
-        'tools.meme_lookup.name': 'Meme lookup · meme_lookup',
-        'tools.meme_lookup.params': 'query (meme name or slang, required)',
+        'tools.moduleOffNote': 'The module switch is off, so no extension tool is mounted. Per-tool switches still save and will take effect once the module is turned on.',
       },
     }
 
@@ -417,6 +413,8 @@ window.__ModuleLoader__.load({
         : '',
       // 2026-12-24 高峰时段也心跳：默认不勾（高峰时段不叫）
       idleHeartbeatPeakEnabled: settings?.idleHeartbeatPeakEnabled === true,
+      // 2026-12-27 心跳提示自定义文案：空 = 用内置默认
+      idleHeartbeatText: typeof settings?.idleHeartbeatText === 'string' ? settings.idleHeartbeatText : '',
     })
 
     /** 文本 → 数字；空串 / 非数字返回 null（交给校验按“填错了”处理）。 */
@@ -693,6 +691,8 @@ window.__ModuleLoader__.load({
             idleHeartbeatMinutes: idleMinutes,
             idleHeartbeatSessions: parseSessionList(draft.idleHeartbeatSessions),
             idleHeartbeatPeakEnabled: draft.idleHeartbeatPeakEnabled === true,
+            // 心跳提示文案：原样提交，清空就是 ''（= 用内置默认）
+            idleHeartbeatText: typeof draft.idleHeartbeatText === 'string' ? draft.idleHeartbeatText : '',
             injectPerTurn: draft.injectPerTurn,
             // 旧三档提醒字段（handoverPercent / compactSoonPercent / nearlyFullPercent 及其勾）已撤 UI：
             // 不提交就是不碰——宿主 normalizeSettings(body, base) 缺项回落 base，设置文件里旧值原样保留
@@ -1053,7 +1053,7 @@ window.__ModuleLoader__.load({
         // 2026-12-23 · 空闲心跳：给指定会话在安静满 N 分钟后自己醒一次（idle-heartbeat 模块）
         h('div', { style: S.section },
           h('div', { style: S.sectionTitle }, '空闲心跳 · idle-heartbeat'),
-          h('div', { style: S.note }, '只对下面填了会话 id 的会话生效：安静满 N 分钟没有动静，aux 就投一条心跳提示，把这个会话叫醒——翻翻自己的待办、日记、想说池，想做什么做什么，也可以不做。不碰别的会话；留空 = 没有会话收到心跳。开关在上面「模块」里的「空闲心跳 · idle-heartbeat」（默认关）。'),
+          h('div', { style: S.note }, '只对下面填了会话 id 的会话生效：安静满 N 分钟没有动静，aux 就投一条心跳提示，把这个会话叫醒——想做什么自己决定，也可以不做。不碰别的会话；留空 = 没有会话收到心跳。开关在上面「模块」里的「空闲心跳 · idle-heartbeat」（默认关）。'),
           h(Field, { title: '空闲多少分钟之后心跳', note: '1–1440 的整数，默认 10。从该会话最近一次有动静（任何一步）算起；心跳那一轮结束后重新倒数。会话在运行中、或挂着待人回答的审批/提问时不叫。' },
             h(NumberRow, {
               value: draft.idleHeartbeatMinutes,
@@ -1079,6 +1079,15 @@ window.__ModuleLoader__.load({
               placeholder: 'session-…（这个会话的 id）',
               onChange: (e) => setDraft({ ...draft, idleHeartbeatSessions: e.target.value }),
               style: { ...S.input, fontFamily: 'ui-monospace, monospace', minHeight: 46, resize: 'vertical' },
+            })),
+          h(Field, { title: '心跳提醒内容', note: '自定义心跳提示的正文。留空 = 用内置默认文案；填了就用你写的这段。每次心跳投递前都会重新读设置，保存后下一次心跳生效，不用重启。' },
+            h('textarea', {
+              value: draft.idleHeartbeatText,
+              disabled,
+              rows: 4,
+              placeholder: '留空用默认文案',
+              onChange: (e) => setDraft({ ...draft, idleHeartbeatText: e.target.value }),
+              style: { ...S.input, minHeight: 90, resize: 'vertical' },
             }))),
 
         h('div', { style: S.footer },
@@ -2807,23 +2816,31 @@ window.__ModuleLoader__.load({
               const on = tool.enabled !== false
               const doc = docs[tool.id]
               const intro = isEn ? (tool.introEn || tool.intro || '') : (tool.intro || '')
+              // v3 拆包：标题与参数摘要由扩展登记时带（displayName/params 及 *En）；
+              // 老的内置文案只在没有登记信息时兜底（core 不再知道有哪些工具）。
+              const displayName = isEn
+                ? (tool.displayNameEn || tool.displayName || tr('tools.' + tool.id + '.name'))
+                : (tool.displayName || tr('tools.' + tool.id + '.name'))
+              const paramsText = isEn
+                ? (tool.paramsEn || tool.params || '')
+                : (tool.params || '')
               const docPath = typeof tool.docPath === 'string' ? tool.docPath : ''
               return h('div', { key: tool.id, style: U.card },
                 h('div', { style: U.cardHead },
-                  h('div', { style: U.cardTitle }, tr('tools.' + tool.id + '.name')),
+                  h('div', { style: U.cardTitle }, displayName),
                   h('span', { style: U.badge(on) }, on ? tr('tools.on') : tr('tools.off')),
                   h('button', {
                     type: 'button',
                     role: 'switch',
                     'aria-checked': on,
-                    'aria-label': tr('tools.' + tool.id + '.name'),
+                    'aria-label': displayName,
                     disabled: busy,
                     onClick: () => toggleTool(tool.id),
                     style: S.switchButton(on, busy),
                   }, saving === tool.id ? tr('tools.saving') : (on ? tr('tools.on') : tr('tools.off')))),
                 h('div', { style: { fontSize: 12, lineHeight: '19px', opacity: 0.9 } }, intro),
                 h('div', { style: U.mini }, tool.desc || ''),
-                h('div', { style: U.mini }, tr('tools.paramsLabel') + sep + tr('tools.' + tool.id + '.params')),
+                h('div', { style: U.mini }, tr('tools.paramsLabel') + sep + paramsText),
                 h('div', { style: S.row },
                   h('span', { style: U.mini }, tr('tools.docLabel') + sep + (docPath || '—')),
                   h('button', {

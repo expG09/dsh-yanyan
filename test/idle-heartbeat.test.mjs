@@ -122,6 +122,27 @@ await test('没到 10 分钟不叫；到了叫一次：prompt(queue) + 心跳提
   assert.equal(ctl.calls.length, 2, '下一轮再叫');
 });
 
+await test('2026-12-27 idleHeartbeatText：非空用自定义文案；空/纯空白回落默认；热读——改了设置下一跳就用新的，不用重建', async () => {
+  resetClock();
+  const ctl = fakeController();
+  let current = settingsOf({ idleHeartbeatText: '  自定义这一跳的文案  ' });
+  const hb = createIdleHeartbeat({ ctx: makeCtx(ctl), getSettings: () => current, now });
+  clock += 10 * MIN + 1;
+  await hb.tick();
+  assert.equal(ctl.calls.length, 1);
+  assert.equal(ctl.calls.at(-1).req.content[0].text, '自定义这一跳的文案');
+  current = settingsOf({ idleHeartbeatText: '   ' });
+  clock += 10 * MIN + 1;
+  await hb.tick();
+  assert.equal(ctl.calls.length, 2);
+  assert.equal(ctl.calls.at(-1).req.content[0].text, IDLE_HEARTBEAT_PROMPT, '空 / 纯空白 → 内置默认');
+  current = settingsOf({ idleHeartbeatText: '新的心跳文案' });
+  clock += 10 * MIN + 1;
+  await hb.tick();
+  assert.equal(ctl.calls.length, 3);
+  assert.equal(ctl.calls.at(-1).req.content[0].text, '新的心跳文案', '不重建实例，下一跳就读到新文案');
+});
+
 await test('noteActivity 重新倒数：安静 9 分钟后有动静 → 再等 10 分钟才叫', async () => {
   resetClock();
   const ctl = fakeController();

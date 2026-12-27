@@ -55,9 +55,28 @@ try {
     { by: 'owner', reason: 'seed' },
   );
 
+  /** v3 拆包：假扩展包登记六个工具（核心不再内置它们；id 照旧，方便验证 skill-tools 是独立开关）。 */
+  const FAKE_EXT_TOOL_IDS = ['market_quote', 'contact_sheet', 'meme_lookup', 'comfy_il', 'comfy_anima', 'comfy_moss'];
+  function registerFakeExtensionTools(h) {
+    const yanyan = h.services.yanyanCore;
+    assert.ok(yanyan && typeof yanyan.registerTool === 'function', '应 provide yanyanCore 服务');
+    for (const id of FAKE_EXT_TOOL_IDS) {
+      const dispose = yanyan.registerTool({
+        id,
+        title: { zh: `${id} 中文`, en: `${id} en` },
+        params: { zh: `${id} 参数`, en: `${id} params` },
+        intro: { zh: '假扩展工具', en: 'fake extension tool' },
+        docPath: `docs/${id}.md`,
+        readDoc: () => `doc ${id}`,
+        build: () => ({ name: id, description: `${id} desc`, parameters: {}, execute: async () => ({ ok: true }) }),
+      });
+      h.disposers.push(dispose);
+    }
+  }
+
   /** 假宿主：记录路由 / pre-step handlers / disposers / tools。 */
   function makeHarness() {
-    const h = { route: null, handlers: [], disposers: [], tools: new Map() };
+    const h = { route: null, handlers: [], disposers: [], tools: new Map(), services: {} };
     h.webServer = {
       register(options) {
         h.route = options;
@@ -87,9 +106,14 @@ try {
         if (name === 'tools') return h.toolsService;
         return undefined;
       },
+      provide(name, value) {
+        h.services[name] = value;
+        return () => { delete h.services[name]; };
+      },
       tokenMeter: { contextPressure: () => ({ pressureTokens: 10, contextWindow: 1000 }) }, // 1%
     };
     apply(ctx, {});
+    registerFakeExtensionTools(h);
     h.dispose = () => {
       for (const dispose of [...h.disposers].reverse()) {
         try {
@@ -463,14 +487,21 @@ try {
 
   await test('M9. core-tools 关 → 启动不挂载；打开借 pre-step 补挂；再关 execute 报模块关闭且不写数据；打开恢复', async () => {
     const before = h.tools.size;
-    assert.equal(before, 9, '此时八个 core_* 工具 + skill-tools 的一个工具已挂');
+    assert.equal(before, 14, '此时八个 core_* 工具 + skill-tools 的六个工具已挂');
 
     // 以 core-tools=false 重新 apply：启动不挂载
     writeSettingsFile({ modules: { 'core-tools': false } });
     h.dispose();
     h = makeHarness();
-    assert.equal(h.tools.size, 1, '关着时 core 工具不挂；skill-tools 默认开着，挂一个工具');
-    assert.equal(h.tools.has('meme_lookup'), true, 'skill-tools 是独立开关，不受 core-tools 影响');
+    // v3 拆包：扩展工具在扩展登记之后、首次 pre-step 的 sync 才挂上（step=2 不走核心注入）
+    await runPreStep(h, { agent: makeAgent('sess-tools-pretest'), turn: 1, step: 2 });
+    assert.equal(h.tools.size, 6, '关着时 core 工具不挂；skill-tools 默认开着，挂六个扩展工具');
+    assert.equal(h.tools.has('market_quote'), true, 'skill-tools 是独立开关，不受 core-tools 影响');
+    assert.equal(h.tools.has('contact_sheet'), true);
+    assert.equal(h.tools.has('meme_lookup'), true);
+    for (const name of ['comfy_il', 'comfy_anima', 'comfy_moss']) {
+      assert.equal(h.tools.has(name), true, `${name} 也不受 core-tools 影响`);
+    }
     for (const name of ['core_search', 'core_read', 'core_write', 'core_delete', 'core_restore', 'core_handover', 'core_diary', 'core_person']) {
       assert.equal(h.tools.has(name), false, `${name} 不应注册`);
     }
@@ -480,8 +511,12 @@ try {
     assert.equal(onRes.body.ok, true);
     const decision = await runPreStep(h, { agent: makeAgent('sess-tools-on'), turn: 1, step: 1 });
     assert.ok(auxMessages(decision).length >= 1, 'aux 照常');
-    assert.equal(h.tools.size, 9, '打开后八个 core_* 工具已挂（skill-tools 那个本来就在）');
+    assert.equal(h.tools.size, 14, '打开后八个 core_* 工具已挂（skill-tools 六个本来就在）');
     assert.deepEqual([...h.tools.keys()].sort(), [
+      'comfy_anima',
+      'comfy_il',
+      'comfy_moss',
+      'contact_sheet',
       'core_delete',
       'core_diary',
       'core_handover',
@@ -490,6 +525,7 @@ try {
       'core_restore',
       'core_search',
       'core_write',
+      'market_quote',
       'meme_lookup',
     ]);
 

@@ -56,11 +56,9 @@ for (const file of [
   'lib/core-compact.js',
   'lib/core-compact-apply.js',
   'lib/core-compact-backup.js',
-  // M12 skill-tools 挂载
+  // v3 拆包：工具实现搬到各自扩展包（各自的 test/imports.test.mjs 自查），核心只剩挂载层 + 登记表 + 目录
+  'lib/tool-registry.js',
   'lib/skill-tools-mount.js',
-  // M13 skill-tools 扩展（查梗）
-  'lib/skill-meme.js',
-  // M14 附带工具管理页的只读目录（readFileSync 读 NOTES.md）
   'lib/skill-tools-catalog.js',
 ]) {
   test(`${file}：用到的 *Sync 都已 import`, () => {
